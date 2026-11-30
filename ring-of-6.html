@@ -168,7 +168,7 @@
   <section aria-labelledby="ask-h" class="center">
     <h2 id="ask-h">Ask the Ring of 6</h2>
     <p>Ask a question and hear from six lenses, six points of view, debated into one honest answer. Not what you want to hear. The truth, as the debate brings it out.</p>
-    <p class="note" style="text-align:left"><strong>How this ask works.</strong> The Ring of 6 answers here on this page, from its six lenses and their filed definitions. No live API connection yet &mdash; the Ring of 12&rsquo;s ask uses the live API; this ring&rsquo;s live connection is not built yet. What you read below is the six lenses reading your question through their biases, on this page.</p>
+    <p class="note" style="text-align:left"><strong>How this ask works.</strong> The Ring of 6 answers your question first, in full, using the same live service as the Ring of 12. Then each of the six lenses checks that answer through its own bias, and a bottom line closes it. Each question uses one of the same free questions as the Ring of 12.</p>
     <form class="ask-form" id="ask-form">
       <label for="ask-input" style="position:absolute;left:-9999px;">Your question for the Ring of 6</label>
       <input type="text" id="ask-input" placeholder="Type your question for the Ring of 6…" autocomplete="off" required>
@@ -279,34 +279,116 @@
   }
   speakBtn.addEventListener('click', function () { if (lastSynthesis) speak(lastSynthesis); });
 
+  /* Live answer: one call to the existing Ring of 12 API /complete endpoint (already live,
+     same free allowance as the Ring of 12). The model answers the question FIRST and fully,
+     then each lens checks that answer through its bias. Nothing secret is on this page. */
+  var API_URL = 'https://ring-of-12-api.onrender.com';
+  var RING6_SYSTEM = [
+    'You are the Ring of 6 of the NextXus HumanCodex Federation. Your job is to ANSWER the visitor\'s question thoroughly and truthfully.',
+    'Never describe how you will analyze the question. Never reply with a plan, an outline of method, or questions back to the visitor instead of an answer. Give the answer itself.',
+    'Six lenses then check the answer, each through its own bias:',
+    LENSES.map(function (l) { return '- ' + l.name + ' (' + l.bias + ': ' + l.definition + ')'; }).join('\n'),
+    'Write plain text in exactly this layout and nothing else:',
+    'ANSWER:',
+    '<the full, direct answer to the question: concrete facts, numbers, steps or a clear recommendation, 150 to 350 words. Say plainly when something is uncertain or depends on the visitor\'s situation.>',
+    'MIND: <one or two sentences: what this lens adds, corrects or warns about in the answer above>',
+    'HEART: <same>', 'HISTORY: <same>', 'HANDS: <same>', 'EYES: <same>', 'TRUTH: <same>',
+    'BOTTOM LINE: <two or three sentences: the final answer after the six checks.>',
+    'No flattery, no pressure language, no invented statistics or sources.'
+  ].join('\n');
+
+  function parseRing6(text) {
+    var out = { answer: '', lenses: {}, bottom: '' };
+    var keys = ['ANSWER', 'MIND', 'HEART', 'HISTORY', 'HANDS', 'EYES', 'TRUTH', 'BOTTOM LINE'];
+    var re = new RegExp('^\\s*\\**\\s*(' + keys.join('|') + ')\\s*\\**\\s*:\\s*\\**', 'gim');
+    var marks = [], m;
+    while ((m = re.exec(text)) !== null) marks.push({ key: m[1].toUpperCase(), start: m.index, body: re.lastIndex });
+    marks.forEach(function (mk, i) {
+      var body = text.slice(mk.body, i + 1 < marks.length ? marks[i + 1].start : text.length).trim();
+      if (mk.key === 'ANSWER') out.answer = body;
+      else if (mk.key === 'BOTTOM LINE') out.bottom = body;
+      else out.lenses[mk.key] = body;
+    });
+    if (!out.answer) out.answer = text.trim();   /* never hide a reply just because the layout slipped */
+    return out;
+  }
+
+  function renderStatic(q, note) {
+    /* Fallback only: the lens definitions, clearly labeled as not an answer. */
+    var grid = el('div', 'lens-cards');
+    LENSES.forEach(function (lens) {
+      var card = el('div', 'lens-card');
+      card.appendChild(el('h3', null, lens.name + ' — ' + lens.bias));
+      card.appendChild(el('p', null, lens.bias + ': ' + lens.definition));
+      card.appendChild(el('p', null, lens.reading));
+      grid.appendChild(card);
+    });
+    var warn = el('p', 'note', note);
+    results.appendChild(warn);
+    results.appendChild(grid);
+    lastSynthesis = note;
+  }
+
   form.addEventListener('submit', function (event) {
     event.preventDefault();
     var q = input.value.trim();
     if (!q) return;
     results.innerHTML = '';
-    var heading = el('h3', null, 'The Ring of 6 on: “' + q + '”');
-    results.appendChild(heading);
-    var grid = el('div', 'lens-cards');
-    LENSES.forEach(function (lens) {
-      var card = el('div', 'lens-card');
-      card.appendChild(el('h3', null, lens.name + ' — ' + lens.bias));
-      card.appendChild(el('p', null, lens.god + '.'));
-      card.appendChild(el('p', null, lens.bias + ': ' + lens.definition));
-      card.appendChild(el('p', null, lens.reading));
-      grid.appendChild(card);
-    });
-    results.appendChild(grid);
-    var synthesis = el('div', 'synthesis');
-    synthesis.appendChild(el('h3', null, 'The debate'));
-    synthesis.appendChild(el('p', null, 'Six biased views, one debate. Each lens carries a different bias, reflecting the opinion of its god. The combined biased views give an opinion; the debate among them is what brings the facts out.'));
-    var badge = el('span', 'zero-badge', 'Truth Gate standard: 95%');
-    synthesis.appendChild(badge);
-    synthesis.appendChild(el('p', null, 'The 95% above is the Truth Gate standard, not a live score. No live API connection yet.'));
-    results.appendChild(synthesis);
-    lastSynthesis = 'The Ring of 6 on your question. Six biased views, one debate. Each lens carries a different bias, reflecting the opinion of its god. The combined biased views give an opinion; the debate among them is what brings the facts out.';
-    speakBtn.disabled = false;
-    if ('speechSynthesis' in window) { speak(lastSynthesis); }
-    results.scrollIntoView();
+    results.appendChild(el('h3', null, 'The Ring of 6 on: “' + q + '”'));
+    var wait = el('p', 'note', 'The Ring of 6 is answering. This can take up to a minute.');
+    results.appendChild(wait);
+    speakBtn.disabled = true;
+    var sendBtn = document.getElementById('ask-send');
+    if (sendBtn) sendBtn.disabled = true;
+
+    fetch(API_URL + '/complete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [{ role: 'system', content: RING6_SYSTEM }, { role: 'user', content: 'QUESTION: ' + q.slice(0, 1500) }], maxTokens: 1200 })
+    })
+    .then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) { return { ok: res.ok, status: res.status, data: data }; });
+    })
+    .then(function (r) {
+      results.removeChild(wait);
+      if (!r.ok || !r.data || !r.data.text) {
+        var msg = (r.data && r.data.message) ? r.data.message : 'The Ring of 6 could not reach its answer service just now. Please try again in a minute.';
+        renderStatic(q, msg + ' Below are the six lenses only, which are not an answer.');
+        speakBtn.disabled = false;
+        return;
+      }
+      var p = parseRing6(r.data.text);
+      var ans = el('div', 'synthesis');
+      ans.appendChild(el('h3', null, 'The answer'));
+      p.answer.split(/\n{2,}/).forEach(function (para) { ans.appendChild(el('p', null, para.trim())); });
+      results.appendChild(ans);
+      var grid = el('div', 'lens-cards');
+      LENSES.forEach(function (lens) {
+        var said = p.lenses[lens.name.toUpperCase()];
+        if (!said) return;
+        var card = el('div', 'lens-card');
+        card.appendChild(el('h3', null, lens.name + ' — ' + lens.bias));
+        card.appendChild(el('p', null, said));
+        grid.appendChild(card);
+      });
+      if (grid.childNodes.length) results.appendChild(grid);
+      if (p.bottom) {
+        var bl = el('div', 'synthesis');
+        bl.appendChild(el('h3', null, 'Bottom line'));
+        bl.appendChild(el('p', null, p.bottom));
+        results.appendChild(bl);
+      }
+      results.appendChild(el('p', 'note', 'One AI model reading your question through six lenses. Check anything important against your own situation.'));
+      lastSynthesis = p.answer + (p.bottom ? ' Bottom line. ' + p.bottom : '');
+      speakBtn.disabled = false;
+      if ('speechSynthesis' in window) { speak(lastSynthesis); }
+    })
+    .catch(function () {
+      if (wait.parentNode) results.removeChild(wait);
+      renderStatic(q, 'The Ring of 6 could not reach its answer service just now. Please try again in a minute. Below are the six lenses only, which are not an answer.');
+      speakBtn.disabled = false;
+    })
+    .then(function () { if (sendBtn) sendBtn.disabled = false; results.scrollIntoView(); });
   });
 })();
 </script>
