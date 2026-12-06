@@ -6,7 +6,7 @@ Ask a question on the page; the Ring deliberates and returns the braided answer.
 
 ## Live
 
-https://keywebco.github.io/ring-of-12/
+https://next-xus.net/ring-of-12/
 
 ## What's here
 
@@ -25,4 +25,4 @@ Static HTML, no build step. The deliberation runs client-side. ESSENCE.md is the
 
 ---
 
-Part of the [NextXus Federation](https://keywebco.github.io).
+Part of the [NextXus Federation](https://next-xus.net/).
